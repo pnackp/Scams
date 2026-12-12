@@ -1,7 +1,4 @@
-#include <Mongoose/mongoose.h>
-#include <signal.h>
-#include <stdbool.h>
-#include <stdio.h>
+#include "agent.h" 
 
 static volatile sig_atomic_t s_signo = 0;
 
@@ -9,40 +6,47 @@ static void signal_handler(int signo) {
   s_signo = signo;
 }
 
-struct Central_Connector {
-  bool is_connected;
-  const char *connect_to;
-  struct mg_connection *connection;
-};
+void graceful_close_all_ws(struct mg_mgr *mgr) {
 
-struct Node_Listener {
-  const char *listen_at;
-  struct mg_connection *listener;
-};
+    struct mg_connection *c;
+    
+    for (c = mgr->conns; c != NULL; c = c->next) {
+        if (c->is_websocket && !c->is_listening) {
+            mg_ws_send(c, "", 0, WEBSOCKET_OP_CLOSE);
+            c->is_draining = 1; 
+        }
+    }
 
-struct Agent_Connection {
-  struct mg_mgr mgr;
-  struct Node_Listener node;
-  struct Central_Connector central;
-};
+    return;
+}
 
 static void central_event_handler(struct mg_connection *c, int ev, void *ev_data) {
+  
   struct Agent_Connection *agent = (struct Agent_Connection *)c->fn_data;
 
   if (ev == MG_EV_WS_OPEN) {
+
     if (agent->central.connection == c) {
       agent->central.is_connected = true;
       printf("Connected to central.\n");
     }
+
   } else if (ev == MG_EV_ERROR) {
+    
     fprintf(stderr, "Central connection error: %s\n", (char *)ev_data);
+
   } else if (ev == MG_EV_CLOSE) {
+    
     if (agent->central.connection == c) {
       agent->central.is_connected = false;
       agent->central.connection = NULL;
       printf("Disconnected from central.\n");
     }
+    
+    graceful_close_all_ws(&agent->mgr);
+
   }
+  return;
 }
 
 static void node_event_handler(struct mg_connection *c, int ev, void *ev_data) {
@@ -51,15 +55,25 @@ static void node_event_handler(struct mg_connection *c, int ev, void *ev_data) {
 
   if (ev == MG_EV_HTTP_MSG) {
 
-    if (!agent->central.is_connected || agent->central.connection == NULL) {
-      mg_http_reply(c, 503, "Content-Type: application/json\r\n", "{%m:%m}\n", MG_ESC("message"), MG_ESC("central disconnected"));
-      return;
-    }
+    //if (!agent->central.is_connected || agent->central.connection == NULL) {
+    //  mg_http_reply(c, 503, "Content-Type: application/json\r\n", "{%m:%m}\n", MG_ESC("message"), MG_ESC("central disconnected"));
+    //  return;
+    //}
 
     struct mg_http_message *hm = (struct mg_http_message *)ev_data;
     mg_ws_upgrade(c, hm, NULL);
 
   }
+  else if (ev == MG_EV_WS_MSG) {
+
+    struct mg_ws_message *msg = (struct mg_ws_message*) ev_data;
+    uint8_t msg_flag = msg->flags & 0x0F;
+    
+    if (msg_flag != WEBSOCKET_OP_TEXT) return;
+
+  }
+
+  return;
 }
 
 static void central_connect_retry(void *arg) {
@@ -69,6 +83,8 @@ static void central_connect_retry(void *arg) {
     printf("Retry connect to central...\n");
     agent->central.connection = mg_ws_connect(&agent->mgr, agent->central.connect_to, central_event_handler, agent, NULL);
   }
+
+  return;
 }
 
 int main(void) {
@@ -83,7 +99,7 @@ int main(void) {
       },
       .central = {
           .is_connected = false,
-          .connect_to = "ws://127.0.0.1:5555",
+          .connect_to = "ws://127.0.0.1:3000/ws",
           .connection = NULL,
       },
   };
