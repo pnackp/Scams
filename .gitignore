@@ -1,1 +1,14 @@
+.env
+config.local.h
+
+*.exe
+*.o
+*.out
+*.log
+
+build/
+bin/
 .vscode/
+packages/
+
+!build/keep_this.txt
