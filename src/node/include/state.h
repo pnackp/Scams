@@ -1,10 +1,9 @@
-#ifndef AGENT_H
-#define AGENT_H
+#ifndef STATE_H
+#define STATE_H
+
+#pragma once
 
 #include <libwebsockets.h>
-#include <signal.h>
-#include <stdio.h>
-#include <string.h>
 
 struct MachineState {
     struct lws_context *ctx;
@@ -12,10 +11,8 @@ struct MachineState {
     lws_sorted_usec_list_t sul;
     uint16_t retry_count;
     int is_central_connected;
+    struct lws_protocols *protocols;
+    const lws_retry_bo_t *retry_policy;
 };
 
-static inline void s_signal_handler(int signo) {
-    (void)signo;
-    s_signal = 1;
-}
 #endif

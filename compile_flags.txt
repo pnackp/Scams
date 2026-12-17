@@ -1,2 +1,3 @@
--I./common/
--I./packages/
+-I./packages
+-I./src
+-std=c11
